@@ -60,6 +60,29 @@ export interface HandleEventResult {
   metadata?: Record<string, unknown>;
 }
 
+/** One line of a patch hunk */
+interface PatchHunkLine {
+  kind: 'context' | 'add' | 'remove';
+  text: string;
+  /** True when a "\ No newline at end of file" marker follows this line */
+  noNewlineAfter?: boolean;
+}
+
+/** One `@@ -oldStart,oldCount +newStart,newCount @@` hunk of a patch */
+interface PatchHunk {
+  oldStart: number;
+  oldCount: number;
+  newStart: number;
+  newCount: number;
+  lines: PatchHunkLine[];
+}
+
+/** A single file change extracted from a patch */
+type ParsedFileChange =
+  | { path: string; type: 'create'; content: string }
+  | { path: string; type: 'delete' }
+  | { path: string; type: 'modify'; hunks: PatchHunk[] };
+
 /**
  * NIP-34 Event Handler
  *
@@ -239,8 +262,6 @@ export class NIP34Handler {
 
       // Apply each file change via API
       for (const file of patchInfo.files) {
-        const content = Buffer.from(file.content).toString('base64');
-
         // Check if file exists on the branch to get its SHA for updates
         const existingFile = await this.forgejo.getFileContent(
           owner,
@@ -249,11 +270,46 @@ export class NIP34Handler {
           patchBranch
         );
 
+        if (file.type === 'delete') {
+          // The file is already absent: the patch's end state holds.
+          if (existingFile) {
+            await this.forgejo.deleteFile({
+              owner,
+              repo: repoName,
+              filepath: file.path,
+              message: commitMessage,
+              branch: patchBranch,
+              sha: existingFile.sha,
+            });
+          }
+          continue;
+        }
+
+        let newContent: string;
+        if (file.type === 'create') {
+          newContent = file.content;
+        } else {
+          if (!existingFile) {
+            throw new Error(
+              `Patch modifies ${file.path}, but the file does not exist in ${owner}/${repoName}`
+            );
+          }
+          const existingContent = Buffer.from(
+            existingFile.content,
+            'base64'
+          ).toString('utf-8');
+          newContent = this.applyPatchHunks(
+            existingContent,
+            file.hunks,
+            file.path
+          );
+        }
+
         await this.forgejo.createOrUpdateFile({
           owner,
           repo: repoName,
           filepath: file.path,
-          content,
+          content: Buffer.from(newContent).toString('base64'),
           message: commitMessage,
           branch: patchBranch,
           sha: existingFile?.sha, // Include SHA if file exists (for update)
@@ -443,14 +499,19 @@ ${event.content}
 
   /**
    * Parse git format-patch output to extract file changes
+   *
+   * Each file section becomes a create (full content), a delete, or a
+   * modify (a list of hunks to apply to the existing file). A modify is
+   * never reduced to its '+' lines: doing so silently truncated the file
+   * to just the added lines, and a deletion-only patch produced no '+'
+   * lines at all and was rejected as unparseable.
    */
   private parsePatch(
     patchContent: string
-  ): { files: { path: string; content: string }[] } | null {
+  ): { files: ParsedFileChange[] } | null {
     try {
-      const files: { path: string; content: string }[] = [];
+      const files: ParsedFileChange[] = [];
 
-      // Simple parser for git format-patch
       // Look for diff --git lines to identify files
       const diffPattern = /diff --git a\/(.*?) b\/(.*?)$/gm;
       const matches = [...patchContent.matchAll(diffPattern)];
@@ -459,30 +520,17 @@ ${event.content}
         return null;
       }
 
-      for (const match of matches) {
-        const filePath = match[2]; // Use the "b/" path (new file)
-        if (!filePath) continue; // Skip if no path found
+      for (let m = 0; m < matches.length; m++) {
+        const match = matches[m];
+        if (!match || !match[1] || !match[2]) continue;
 
-        // Extract the patch content for this file
-        // For simplicity, we'll extract everything after the diff header
-        // In a full implementation, we'd properly parse hunks and apply them
-        const fileStart = match.index ?? 0;
-        const nextMatch = matches[matches.indexOf(match) + 1];
-        const fileEnd = nextMatch?.index ?? patchContent.length;
-        const filePatch = patchContent.substring(fileStart, fileEnd);
+        const sectionStart = match.index ?? 0;
+        const sectionEnd = matches[m + 1]?.index ?? patchContent.length;
+        const section = patchContent.substring(sectionStart, sectionEnd);
 
-        // For now, extract content lines (lines starting with +)
-        // This is a simplified approach - a full parser would handle hunks properly
-        const contentLines = filePatch
-          .split('\n')
-          .filter((line) => line.startsWith('+') && !line.startsWith('+++'))
-          .map((line) => line.substring(1));
-
-        if (contentLines.length > 0) {
-          files.push({
-            path: filePath,
-            content: contentLines.join('\n'),
-          });
+        const change = this.parseFileSection(section, match[1], match[2]);
+        if (change) {
+          files.push(change);
         }
       }
 
@@ -493,6 +541,251 @@ ${event.content}
       );
       return null;
     }
+  }
+
+  /**
+   * Parse one `diff --git` file section of a patch
+   *
+   * Returns undefined for sections that carry no applicable content
+   * (binary files, rename-only sections).
+   */
+  private parseFileSection(
+    section: string,
+    aPath: string,
+    bPath: string
+  ): ParsedFileChange | undefined {
+    const lines = section.split('\n');
+    let isNew = false;
+    let isDeleted = false;
+    let oldPath = aPath;
+    let newPath = bPath;
+    const hunks: PatchHunk[] = [];
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i] ?? '';
+      if (line.startsWith('--- ')) {
+        const p = line.substring(4);
+        if (p === '/dev/null') {
+          isNew = true;
+        } else if (p.startsWith('a/')) {
+          oldPath = p.substring(2);
+        }
+      } else if (line.startsWith('+++ ')) {
+        const p = line.substring(4);
+        if (p === '/dev/null') {
+          isDeleted = true;
+        } else if (p.startsWith('b/')) {
+          newPath = p.substring(2);
+        }
+      } else if (line.startsWith('@@ ')) {
+        const parsed = this.parseHunk(lines, i);
+        hunks.push(parsed.hunk);
+        i = parsed.nextIndex - 1;
+      }
+    }
+
+    if (isDeleted) {
+      return { path: oldPath, type: 'delete' };
+    }
+
+    if (isNew) {
+      const addLines =
+        hunks.length > 0
+          ? hunks.flatMap((hunk) =>
+              hunk.lines
+                .filter((line) => line.kind === 'add')
+                .map((line) => line.text)
+            )
+          : lines
+              .filter((line) => line.startsWith('+') && !line.startsWith('+++'))
+              .map((line) => line.substring(1));
+      const lastLine = hunks[hunks.length - 1]?.lines.at(-1);
+      const endsWithNewline = !(lastLine?.noNewlineAfter ?? false);
+      return {
+        path: newPath,
+        type: 'create',
+        content:
+          addLines.join('\n') +
+          (addLines.length > 0 && endsWithNewline ? '\n' : ''),
+      };
+    }
+
+    if (hunks.length > 0) {
+      return { path: newPath, type: 'modify', hunks };
+    }
+
+    return undefined;
+  }
+
+  /**
+   * Parse one hunk starting at the `@@` header line
+   *
+   * Consumes exactly the line counts the header declares, so trailing
+   * format-patch boilerplate (the `-- ` signature, the version line) is
+   * never mistaken for patch content. Throws on malformed input.
+   */
+  private parseHunk(
+    lines: string[],
+    start: number
+  ): { hunk: PatchHunk; nextIndex: number } {
+    const header = lines[start] ?? '';
+    const headerMatch = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(
+      header
+    );
+    if (!headerMatch) {
+      throw new Error(`Malformed patch hunk header: ${header}`);
+    }
+
+    const hunk: PatchHunk = {
+      oldStart: parseInt(headerMatch[1] ?? '0', 10),
+      oldCount:
+        headerMatch[2] === undefined ? 1 : parseInt(headerMatch[2], 10),
+      newStart: parseInt(headerMatch[3] ?? '0', 10),
+      newCount:
+        headerMatch[4] === undefined ? 1 : parseInt(headerMatch[4], 10),
+      lines: [],
+    };
+
+    let oldSeen = 0;
+    let newSeen = 0;
+    let j = start + 1;
+    while (
+      j < lines.length &&
+      (oldSeen < hunk.oldCount || newSeen < hunk.newCount)
+    ) {
+      const raw = lines[j] ?? '';
+      if (raw.startsWith('\\')) {
+        // "\ No newline at end of file" annotates the previous line
+        const prev = hunk.lines[hunk.lines.length - 1];
+        if (prev) {
+          prev.noNewlineAfter = true;
+        }
+        j++;
+        continue;
+      }
+      const prefix = raw.charAt(0);
+      if (prefix === ' ') {
+        hunk.lines.push({ kind: 'context', text: raw.substring(1) });
+        oldSeen++;
+        newSeen++;
+      } else if (prefix === '-') {
+        hunk.lines.push({ kind: 'remove', text: raw.substring(1) });
+        oldSeen++;
+      } else if (prefix === '+') {
+        hunk.lines.push({ kind: 'add', text: raw.substring(1) });
+        newSeen++;
+      } else if (raw === '') {
+        // Lenient: a bare empty line is an empty context line
+        hunk.lines.push({ kind: 'context', text: '' });
+        oldSeen++;
+        newSeen++;
+      } else {
+        break;
+      }
+      j++;
+    }
+
+    // A "\ No newline at end of file" marker for the hunk's last line sits
+    // after the declared line counts are already satisfied
+    if ((lines[j] ?? '').startsWith('\\')) {
+      const prev = hunk.lines[hunk.lines.length - 1];
+      if (prev) {
+        prev.noNewlineAfter = true;
+      }
+      j++;
+    }
+
+    if (oldSeen !== hunk.oldCount || newSeen !== hunk.newCount) {
+      throw new Error(
+        `Malformed patch hunk: header declares ${hunk.oldCount}/${hunk.newCount} old/new lines, found ${oldSeen}/${newSeen}`
+      );
+    }
+
+    return { hunk, nextIndex: j };
+  }
+
+  /**
+   * Apply parsed hunks to a file's existing content
+   *
+   * Context and removed lines are verified against the existing content;
+   * a mismatch throws instead of writing a corrupted file.
+   */
+  private applyPatchHunks(
+    existingContent: string,
+    hunks: PatchHunk[],
+    path: string
+  ): string {
+    const endsWithNewline =
+      existingContent.length === 0 || existingContent.endsWith('\n');
+    const oldLines =
+      existingContent.length === 0
+        ? []
+        : existingContent.replace(/\n$/, '').split('\n');
+
+    const result: string[] = [];
+    let cursor = 0; // first old line not yet copied to the result
+    let resultEndsWithNewline = endsWithNewline;
+
+    for (const hunk of hunks) {
+      // With a zero old count, oldStart is the line after which to insert
+      const startIdx = hunk.oldCount === 0 ? hunk.oldStart : hunk.oldStart - 1;
+      if (startIdx < cursor || startIdx > oldLines.length) {
+        throw new Error(
+          `Patch does not apply to ${path}: hunk at old line ${hunk.oldStart} is out of range`
+        );
+      }
+
+      // Copy the untouched lines before this hunk
+      while (cursor < startIdx) {
+        result.push(oldLines[cursor] ?? '');
+        cursor++;
+      }
+
+      let p = startIdx;
+      let emitted = false;
+      let lastEmittedNoNewline = false;
+      for (const line of hunk.lines) {
+        if (line.kind === 'add') {
+          result.push(line.text);
+          emitted = true;
+          lastEmittedNoNewline = line.noNewlineAfter ?? false;
+          continue;
+        }
+        if (oldLines[p] !== line.text) {
+          throw new Error(
+            `Patch does not apply to ${path}: expected ${JSON.stringify(line.text)} at line ${p + 1}, found ${JSON.stringify(oldLines[p])}`
+          );
+        }
+        p++;
+        if (line.kind === 'context') {
+          result.push(line.text);
+          emitted = true;
+          lastEmittedNoNewline = line.noNewlineAfter ?? false;
+        }
+      }
+      cursor = p;
+
+      if (cursor === oldLines.length) {
+        // The hunk reaches the end of the file, so it decides whether the
+        // result ends with a newline. A hunk that only removes trailing
+        // lines leaves a line that was followed by more content, which
+        // keeps its newline; an emptied file has no content at all.
+        resultEndsWithNewline = emitted
+          ? !lastEmittedNoNewline
+          : result.length > 0;
+      }
+    }
+
+    // Copy the untouched lines after the last hunk
+    while (cursor < oldLines.length) {
+      result.push(oldLines[cursor] ?? '');
+      cursor++;
+    }
+
+    return (
+      result.join('\n') +
+      (resultEndsWithNewline && result.length > 0 ? '\n' : '')
+    );
   }
 
   /**

@@ -75,6 +75,15 @@ export interface CreateOrUpdateFileOptions {
   sha?: string; // required for updates
 }
 
+export interface DeleteFileOptions {
+  owner: string;
+  repo: string;
+  filepath: string;
+  message: string;
+  branch?: string;
+  sha: string; // required for deletes
+}
+
 export interface ForgejoFileResponse {
   content: {
     name: string;
@@ -237,6 +246,23 @@ export class ForgejoClient {
     // Use PUT for updates (when SHA provided), POST for creates
     const method = options.sha ? 'PUT' : 'POST';
     return this.request<ForgejoFileResponse>(method, path, body);
+  }
+
+  /**
+   * Delete a file from a repository
+   */
+  async deleteFile(options: DeleteFileOptions): Promise<void> {
+    const path = `/repos/${options.owner}/${options.repo}/contents/${options.filepath}`;
+    const body: Record<string, unknown> = {
+      message: options.message,
+      sha: options.sha,
+    };
+
+    if (options.branch) {
+      body['branch'] = options.branch;
+    }
+
+    await this.request('DELETE', path, body);
   }
 
   /**
