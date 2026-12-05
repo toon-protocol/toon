@@ -20,6 +20,24 @@ describe('base58', () => {
     expect(base58Decode(encoded)).toEqual(bytes);
   });
 
+  it('encodes the empty input to the empty string', () => {
+    expect(base58Encode(new Uint8Array([]))).toBe('');
+  });
+
+  it('round-trips the empty input', () => {
+    expect(base58Decode(base58Encode(new Uint8Array([])))).toEqual(
+      new Uint8Array([])
+    );
+    expect(base58Decode('')).toEqual(new Uint8Array([]));
+  });
+
+  it('still encodes all-zero inputs as repeated 1s', () => {
+    expect(base58Encode(new Uint8Array([0]))).toBe('1');
+    expect(base58Decode(base58Encode(new Uint8Array([0])))).toEqual(
+      new Uint8Array([0])
+    );
+  });
+
   it('round-trips random bytes, including leading zeros', () => {
     for (let len = 1; len <= 64; len++) {
       const bytes = new Uint8Array(len);

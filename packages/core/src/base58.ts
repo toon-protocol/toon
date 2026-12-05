@@ -31,7 +31,10 @@ export function base58Encode(bytes: Uint8Array): string {
     result = '1' + result;
   }
 
-  return result || '1';
+  // Empty input encodes to the empty string: the zeros loop above already
+  // emits one '1' per leading zero byte, so no fallback is needed here.
+  // (A `|| '1'` fallback would make [] encode to '1', which decodes to [0].)
+  return result;
 }
 
 /**
