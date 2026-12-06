@@ -87,6 +87,22 @@ export interface ForgejoFileResponse {
 }
 
 /**
+ * Encode a repository file path for the contents API, segment by segment.
+ *
+ * A raw filepath interpolated into the request URL breaks for names
+ * containing `#` (truncates the path at the fragment) or `?` (the tail
+ * becomes a query string), so the request silently hits the wrong path.
+ * Encoding each segment keeps `/` separators intact while escaping those
+ * characters.
+ */
+function encodeRepoPath(filepath: string): string {
+  return filepath
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+}
+
+/**
  * Forgejo API Client
  */
 export class ForgejoClient {
@@ -221,7 +237,7 @@ export class ForgejoClient {
   async createOrUpdateFile(
     options: CreateOrUpdateFileOptions
   ): Promise<ForgejoFileResponse> {
-    const path = `/repos/${options.owner}/${options.repo}/contents/${options.filepath}`;
+    const path = `/repos/${options.owner}/${options.repo}/contents/${encodeRepoPath(options.filepath)}`;
     const body: Record<string, unknown> = {
       content: options.content,
       message: options.message,
@@ -266,7 +282,7 @@ export class ForgejoClient {
     branch?: string
   ): Promise<{ content: string; sha: string } | null> {
     try {
-      const path = `/repos/${owner}/${repo}/contents/${filepath}${branch ? `?ref=${branch}` : ''}`;
+      const path = `/repos/${owner}/${repo}/contents/${encodeRepoPath(filepath)}${branch ? `?ref=${encodeURIComponent(branch)}` : ''}`;
       const response = await this.request<{
         content: string;
         sha: string;
