@@ -135,8 +135,11 @@ export function extractCommitMessage(patchContent: string): string {
   if (!subjectLine) {
     return 'Applied patch from Nostr';
   }
-  // Remove "Subject: [PATCH]" prefix
+  // Remove the "Subject: [PATCH ...]" prefix. git format-patch writes the
+  // series marker with an optional version and/or part number
+  // ("[PATCH]", "[PATCH v2]", "[PATCH 3/5]", "[PATCH v2 3/5]"), so strip
+  // the whole bracket, not just the bare "[PATCH]".
   return subjectLine
-    .replace(/^Subject:\s*\[PATCH\]\s*/, '')
+    .replace(/^Subject:\s*\[PATCH(?:\s[^\]]*)?\]\s*/, '')
     .replace(/^Subject:\s*/, '');
 }
