@@ -72,6 +72,21 @@ describe('checkLintCeiling', () => {
     const result = checkLintCeiling('eslint . --max-warnings=940', baseline);
     expect(result.pass).toBe(true);
   });
+
+  // ESLint enforces the LAST --max-warnings when the flag is repeated, so
+  // the guard must read the last one too: a script that appends a second,
+  // higher flag must fail, and one whose last flag is within the baseline
+  // must pass even when an earlier flag exceeds it.
+  it('fails when a duplicated flag raises the effective ceiling above the frozen baseline', () => {
+    const result = checkLintCeiling('eslint . --max-warnings 940 --max-warnings 2000', baseline);
+    expect(result.pass).toBe(false);
+    expect(result.reason).toContain('exceeds the frozen baseline');
+  });
+
+  it('passes when the last of a duplicated flag is within the frozen baseline', () => {
+    const result = checkLintCeiling('eslint . --max-warnings 2000 --max-warnings 940', baseline);
+    expect(result.pass).toBe(true);
+  });
 });
 
 describe('computeJobDurationsSeconds', () => {

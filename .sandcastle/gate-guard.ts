@@ -129,10 +129,16 @@ export function computeMaxDeviationFraction(samples: readonly number[]): number 
   return Math.max(...samples.map((value) => Math.abs(value - mean) / mean));
 }
 
-const MAX_WARNINGS_PATTERN = /--max-warnings[= ](\d+)/;
+const MAX_WARNINGS_PATTERN = /--max-warnings[= ](\d+)/g;
 
 export function checkLintCeiling(lintScript: string, baseline: GateBaseline): GuardResult {
-  const match = MAX_WARNINGS_PATTERN.exec(lintScript);
+  // ESLint takes the LAST occurrence when a flag is repeated, so the guard
+  // must read the last one too: reading the first would let a script pass
+  // with `--max-warnings 12 --max-warnings 2000` (effective ceiling 2000,
+  // guard sees 12), and would false-FAIL the reverse order (effective 12,
+  // guard sees 2000).
+  const matches = [...lintScript.matchAll(MAX_WARNINGS_PATTERN)];
+  const match = matches.length > 0 ? matches[matches.length - 1] : undefined;
   if (!match) {
     return {
       pass: false,
