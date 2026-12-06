@@ -160,9 +160,8 @@ interface NIP34Config {
   forgejoToken: string; // API token
   defaultOwner: string; // Default org/user
   gitConfig?: {
-    userName?: string;
-    userEmail?: string;
-    workDir?: string;
+    userName: string;
+    userEmail: string;
   };
   verbose?: boolean;
 }
@@ -173,7 +172,13 @@ interface NIP34Config {
 ```typescript
 interface HandleEventResult {
   success: boolean;
-  operation: 'repository' | 'patch' | 'pull_request' | 'issue' | 'status';
+  operation:
+    | 'repository'
+    | 'patch'
+    | 'pull_request'
+    | 'issue'
+    | 'status'
+    | 'unsupported';
   message: string;
   metadata?: {
     repoId?: string;
