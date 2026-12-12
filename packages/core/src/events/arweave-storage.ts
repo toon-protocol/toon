@@ -94,10 +94,14 @@ export function buildBlobStorageRequest(
   params: BlobStorageRequestParams,
   secretKey: Uint8Array
 ): NostrEvent {
-  // Validate blobData
-  if (!params.blobData || params.blobData.length === 0) {
+  // Validate blobData: it must be a real Buffer. Anything else with a
+  // length (a string, a Uint8Array, a plain array) passes a length check
+  // and then toString('base64') ignores its argument, signing an i tag
+  // that is not the base64 of the blob: a string is stored raw and parses
+  // back to different bytes, a Uint8Array is stored as "1,2,3".
+  if (!Buffer.isBuffer(params.blobData) || params.blobData.length === 0) {
     throw new ToonError(
-      'Blob storage request blobData is required and must not be empty',
+      'Blob storage request blobData is required and must be a non-empty Buffer',
       'DVM_MISSING_INPUT'
     );
   }
