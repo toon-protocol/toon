@@ -136,7 +136,14 @@ export function extractCommitMessage(patchContent: string): string {
     return 'Applied patch from Nostr';
   }
   // Remove "Subject: [PATCH]" prefix
-  return subjectLine
+  const message = subjectLine
     .replace(/^Subject:\s*\[PATCH\]\s*/, '')
-    .replace(/^Subject:\s*/, '');
+    .replace(/^Subject:\s*/, '')
+    .trim();
+  // A Subject header that is only the [PATCH] marker (or only whitespace)
+  // leaves no message at all. That empty string would become the commit
+  // message and the pull-request title, which Forgejo rejects — after the
+  // files have already been committed to the patch branch. Fall back the
+  // same way a missing Subject header does.
+  return message || 'Applied patch from Nostr';
 }
