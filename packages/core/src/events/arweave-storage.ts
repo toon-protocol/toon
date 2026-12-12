@@ -77,6 +77,27 @@ function isValidBase64(str: string): boolean {
   }
 }
 
+/**
+ * Returns the one tag matching `match`, `undefined` if there is none, or
+ * `null` if matching tags disagree on the fields the parser reads. A
+ * required singleton stated two different ways contradicts itself; picking
+ * the first would silently drop the other statement (a second blob, a
+ * second bid, a second content type). Identical repeats are unambiguous.
+ */
+function singletonTag(
+  tags: string[][],
+  match: (t: string[]) => boolean,
+  fields: number[]
+): string[] | null | undefined {
+  const matching = tags.filter(match);
+  const first = matching[0];
+  if (first === undefined) return undefined;
+  const disagrees = matching.some((t) =>
+    fields.some((f) => t[f] !== first[f])
+  );
+  return disagrees ? null : first;
+}
+
 // ---------- Builder ----------
 
 /**
@@ -167,7 +188,11 @@ export function parseBlobStorageRequest(
   }
 
   // Extract required 'i' tag: ['i', base64Blob, 'blob']
-  const iTag = event.tags.find((t: string[]) => t[0] === 'i');
+  const iTag = singletonTag(
+    event.tags,
+    (t) => t[0] === 'i' && t[2] === 'blob',
+    [1]
+  );
   if (!iTag) return null;
   const base64Data = iTag[1];
   const inputType = iTag[2];
@@ -180,13 +205,14 @@ export function parseBlobStorageRequest(
   }
 
   // Extract required 'bid' tag: ['bid', amount, 'usdc']
-  const bidTag = event.tags.find((t: string[]) => t[0] === 'bid');
+  const bidTag = singletonTag(event.tags, (t) => t[0] === 'bid', [1, 2]);
   if (!bidTag) return null;
   const bidAmount = bidTag[1];
   if (bidAmount === undefined || bidAmount === '') return null;
 
   // Extract content type from 'output' tag (default: 'application/octet-stream')
-  const outputTag = event.tags.find((t: string[]) => t[0] === 'output');
+  const outputTag = singletonTag(event.tags, (t) => t[0] === 'output', [1]);
+  if (outputTag === null) return null;
   const contentType =
     outputTag?.[1] && outputTag[1] !== ''
       ? outputTag[1]
