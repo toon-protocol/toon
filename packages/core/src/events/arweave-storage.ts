@@ -110,6 +110,57 @@ export function buildBlobStorageRequest(
     );
   }
 
+  // Validate contentType: an empty or blank type is not the type the
+  // parser reads back -- it defaults an empty `output` tag to
+  // application/octet-stream, so signing one stores the blob under a
+  // type the sender did not state.
+  if (
+    params.contentType !== undefined &&
+    (typeof params.contentType !== 'string' ||
+      params.contentType.trim() === '')
+  ) {
+    throw new ToonError(
+      'Blob storage request contentType must be a non-empty string when provided',
+      'DVM_INVALID_CONTENT_TYPE'
+    );
+  }
+
+  // Validate params: every entry becomes a signed ['param', key, value]
+  // tag the parser folds into a map, so an entry with no usable key or
+  // a non-string value is dropped on read, and a key stated twice with
+  // different values reads back as only one of them. Refuse to sign a
+  // request that does not read back as stated.
+  if (params.params !== undefined) {
+    if (!Array.isArray(params.params)) {
+      throw new ToonError(
+        'Blob storage request params must be an array of { key, value }',
+        'DVM_INVALID_PARAMS'
+      );
+    }
+    const seen = new Map<string, string>();
+    for (const entry of params.params) {
+      if (
+        !entry ||
+        typeof entry.key !== 'string' ||
+        entry.key === '' ||
+        typeof entry.value !== 'string'
+      ) {
+        throw new ToonError(
+          'Blob storage request params entries must have a non-empty string key and a string value',
+          'DVM_INVALID_PARAMS'
+        );
+      }
+      const previous = seen.get(entry.key);
+      if (previous !== undefined && previous !== entry.value) {
+        throw new ToonError(
+          `Blob storage request param "${entry.key}" is stated with two different values`,
+          'DVM_INVALID_PARAMS'
+        );
+      }
+      seen.set(entry.key, entry.value);
+    }
+  }
+
   const contentType = params.contentType ?? 'application/octet-stream';
   const base64Blob = params.blobData.toString('base64');
 
