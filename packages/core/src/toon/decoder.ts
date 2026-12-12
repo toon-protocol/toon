@@ -80,6 +80,24 @@ function validateNostrEvent(obj: unknown): asserts obj is NostrEvent {
       'Invalid event sig: must be a 128-character hex string'
     );
   }
+
+  // A NIP-01 event has exactly the seven fields validated above. An extra
+  // field is not covered by the signature, yet it would be returned typed
+  // as NostrEvent and re-encoded downstream as if the signer sent it.
+  const eventFields = new Set([
+    'id',
+    'pubkey',
+    'kind',
+    'content',
+    'tags',
+    'created_at',
+    'sig',
+  ]);
+  for (const key of Object.keys(event)) {
+    if (!eventFields.has(key)) {
+      throw new ToonDecodeError(`Invalid event: unknown field '${key}'`);
+    }
+  }
 }
 
 /**
