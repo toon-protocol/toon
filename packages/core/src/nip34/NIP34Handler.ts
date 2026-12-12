@@ -61,6 +61,20 @@ export interface HandleEventResult {
 }
 
 /**
+ * Repository name named by a repository identifier: the segment after the
+ * last '/' ("admin/repo-name" -> "repo-name"). An identifier ending in '/'
+ * ("admin/", "/") names no repository at all; refuse it here instead of
+ * sending Forgejo an empty repository name.
+ */
+function repositoryName(repoId: string): string {
+  const name = repoId.split('/').pop() ?? repoId;
+  if (!name) {
+    throw new Error(`Repository identifier "${repoId}" names no repository`);
+  }
+  return name;
+}
+
+/**
  * NIP-34 Event Handler
  *
  * Maps Nostr events to Git operations on Forgejo.
@@ -153,11 +167,7 @@ export class NIP34Handler {
       };
     }
 
-    // Extract just the repository name (remove owner prefix if present)
-    // e.g., "admin/repo-name" -> "repo-name"
-    const repoName = repoId.includes('/')
-      ? (repoId.split('/').pop() ?? repoId)
-      : repoId;
+    const repoName = repositoryName(repoId);
 
     this.log(`Creating repository: ${repoName}`);
 
@@ -203,10 +213,7 @@ export class NIP34Handler {
 
     const repoRef = parseRepositoryReference(aTag);
     const owner = this.defaultOwner;
-    // Extract just the repository name (remove owner prefix if present)
-    const repoName = repoRef.repoId.includes('/')
-      ? (repoRef.repoId.split('/').pop() ?? repoRef.repoId)
-      : repoRef.repoId;
+    const repoName = repositoryName(repoRef.repoId);
 
     // Check if repository exists
     const exists = await this.forgejo.repositoryExists(owner, repoName);
@@ -315,10 +322,7 @@ export class NIP34Handler {
 
     const repoRef = parseRepositoryReference(aTag);
     const owner = this.defaultOwner;
-    // Extract just the repository name (remove owner prefix if present)
-    const repoName = repoRef.repoId.includes('/')
-      ? (repoRef.repoId.split('/').pop() ?? repoRef.repoId)
-      : repoRef.repoId;
+    const repoName = repositoryName(repoRef.repoId);
 
     this.log(`Creating PR issue for ${owner}/${repoName} from ${cloneUrl}`);
 
@@ -383,10 +387,7 @@ ${event.content}
 
     const repoRef = parseRepositoryReference(aTag);
     const owner = this.defaultOwner;
-    // Extract just the repository name (remove owner prefix if present)
-    const repoName = repoRef.repoId.includes('/')
-      ? (repoRef.repoId.split('/').pop() ?? repoRef.repoId)
-      : repoRef.repoId;
+    const repoName = repositoryName(repoRef.repoId);
 
     this.log(`Creating issue in ${owner}/${repoName}`);
 
