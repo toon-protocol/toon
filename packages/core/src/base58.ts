@@ -11,6 +11,22 @@ const BASE58_ALPHABET =
  * Encodes a byte array to a Base58 string (Bitcoin/Solana alphabet).
  */
 export function base58Encode(bytes: Uint8Array): string {
+  // A value outside 0..255 is not a byte: 256 would encode exactly like
+  // [1, 0] and -1 exactly like [0], so two different inputs would name the
+  // same string. Refuse anything that is not a byte sequence up front.
+  if (
+    bytes == null ||
+    typeof bytes === 'string' ||
+    typeof (bytes as Iterable<number>)[Symbol.iterator] !== 'function'
+  ) {
+    throw new TypeError('base58Encode expects a Uint8Array of bytes');
+  }
+  for (const byte of bytes) {
+    if (!Number.isInteger(byte) || byte < 0 || byte > 255) {
+      throw new RangeError(`base58Encode byte out of range: ${byte}`);
+    }
+  }
+
   // Count leading zeros
   let zeros = 0;
   for (let i = 0; i < bytes.length && bytes[i] === 0; i++) zeros++;
@@ -38,6 +54,10 @@ export function base58Encode(bytes: Uint8Array): string {
  * Decodes a Base58 string to a byte array (Bitcoin/Solana alphabet).
  */
 export function base58Decode(str: string): Uint8Array {
+  if (typeof str !== 'string') {
+    throw new TypeError('base58Decode expects a string');
+  }
+
   // Count leading '1's (zero bytes)
   let zeros = 0;
   for (let i = 0; i < str.length && str[i] === '1'; i++) zeros++;

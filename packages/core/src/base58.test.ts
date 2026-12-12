@@ -36,4 +36,29 @@ describe('base58', () => {
       );
     }
   });
+
+  it('refuses values that are not bytes instead of colliding with real ones', () => {
+    // 256 used to encode exactly like [1, 0], and -1 exactly like [0].
+    for (const bad of [[256], [-1], [1.5], [Number.NaN], ['a']]) {
+      expect(() =>
+        base58Encode(bad as unknown as Uint8Array)
+      ).toThrow(/byte out of range/);
+    }
+    for (const bad of ['abc', null, 123]) {
+      expect(() => base58Encode(bad as unknown as Uint8Array)).toThrow(
+        'base58Encode expects a Uint8Array of bytes'
+      );
+    }
+    // Valid byte sequences, typed or plain, encode as before.
+    expect(base58Encode(new Uint8Array([0x00, 0x00, 0x01]))).toBe('112');
+    expect(base58Encode([0x61] as unknown as Uint8Array)).toBe('2g');
+  });
+
+  it('refuses a non-string to decode', () => {
+    for (const bad of [123, null, ['2', 'g']]) {
+      expect(() => base58Decode(bad as unknown as string)).toThrow(
+        'base58Decode expects a string'
+      );
+    }
+  });
 });
