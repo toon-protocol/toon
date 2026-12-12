@@ -119,7 +119,10 @@ async function githubJson(path: string, jwt: string, method: "GET" | "POST"): Pr
  */
 export async function mintAppToken(): Promise<MintedToken> {
   const appId = process.env.APP_ID?.trim();
-  const privateKey = process.env.APP_PRIVATE_KEY;
+  // Trim like APP_ID/GH_TOKEN: a whitespace-only secret is an absent key,
+  // so it takes the documented ambient fallback instead of failing in
+  // OpenSSL when the blank string is handed to the signer as a PEM.
+  const privateKey = process.env.APP_PRIVATE_KEY?.trim();
 
   if (!appId || !privateKey) {
     const ambient = process.env.GH_TOKEN?.trim();
