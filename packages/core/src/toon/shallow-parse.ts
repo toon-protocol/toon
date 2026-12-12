@@ -1,6 +1,6 @@
 import { decode } from '@toon-format/toon';
 import { ToonDecodeError } from './decoder.js';
-import { isValidHex } from './validate.js';
+import { isValidHex, isValidKind } from './validate.js';
 
 /**
  * Routing metadata extracted from TOON-encoded bytes without full NostrEvent validation.
@@ -48,10 +48,10 @@ export function shallowParseToon(data: Uint8Array): ToonRoutingMeta {
 
   const obj = decoded as Record<string, unknown>;
 
-  // Validate kind (number, integer)
-  if (typeof obj['kind'] !== 'number' || !Number.isInteger(obj['kind'])) {
+  // Validate kind (NIP-01 integer in 0..65535)
+  if (!isValidKind(obj['kind'])) {
     throw new ToonDecodeError(
-      'Missing or invalid routing field: kind must be an integer'
+      'Missing or invalid routing field: kind must be an integer in the range 0..65535'
     );
   }
 

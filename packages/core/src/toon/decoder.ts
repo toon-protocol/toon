@@ -1,7 +1,7 @@
 import { decode } from '@toon-format/toon';
 import type { NostrEvent } from 'nostr-tools/pure';
 import { ToonError } from '../errors.js';
-import { isValidHex } from './validate.js';
+import { isValidHex, isValidKind } from './validate.js';
 
 /**
  * Error thrown when TOON decoding or validation fails.
@@ -37,9 +37,11 @@ function validateNostrEvent(obj: unknown): asserts obj is NostrEvent {
     );
   }
 
-  // Validate kind (number)
-  if (typeof event['kind'] !== 'number' || !Number.isInteger(event['kind'])) {
-    throw new ToonDecodeError('Invalid event kind: must be an integer');
+  // Validate kind (NIP-01 integer in 0..65535)
+  if (!isValidKind(event['kind'])) {
+    throw new ToonDecodeError(
+      'Invalid event kind: must be an integer in the range 0..65535'
+    );
   }
 
   // Validate content (string)
