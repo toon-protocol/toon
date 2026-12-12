@@ -66,12 +66,17 @@ function validateNostrEvent(obj: unknown): asserts obj is NostrEvent {
     }
   }
 
-  // Validate created_at (number)
+  // Validate created_at (non-negative integer Unix timestamp, per NIP-01).
+  // A negative or unsafe-integer value is not a timestamp any signer
+  // produced; accepting it here only defers the failure downstream.
   if (
     typeof event['created_at'] !== 'number' ||
-    !Number.isInteger(event['created_at'])
+    !Number.isSafeInteger(event['created_at']) ||
+    event['created_at'] < 0
   ) {
-    throw new ToonDecodeError('Invalid event created_at: must be an integer');
+    throw new ToonDecodeError(
+      'Invalid event created_at: must be a non-negative integer'
+    );
   }
 
   // Validate sig (128-char hex)
