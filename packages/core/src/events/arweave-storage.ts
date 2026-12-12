@@ -217,17 +217,37 @@ export function parseBlobStorageRequest(
   }
 
   const chunkIndexStr = paramMap.get('chunkIndex');
+  let chunkIndex: number | undefined;
   if (chunkIndexStr !== undefined) {
-    const chunkIndex = parseInt(chunkIndexStr, 10);
-    if (!isNaN(chunkIndex) && chunkIndex >= 0) {
-      result.chunkIndex = chunkIndex;
+    const parsed = parseInt(chunkIndexStr, 10);
+    if (!isNaN(parsed) && parsed >= 0) {
+      chunkIndex = parsed;
     }
   }
 
   const totalChunksStr = paramMap.get('totalChunks');
+  let totalChunks: number | undefined;
   if (totalChunksStr !== undefined) {
-    const totalChunks = parseInt(totalChunksStr, 10);
-    if (!isNaN(totalChunks) && totalChunks > 0) {
+    const parsed = parseInt(totalChunksStr, 10);
+    if (!isNaN(parsed) && parsed > 0) {
+      totalChunks = parsed;
+    }
+  }
+
+  // Chunk indices are zero-based within the total: chunk 3 of 3 (or 5
+  // of 3) names a chunk that cannot exist, so at least one of the two
+  // numbers is not what the sender meant. Like the other invalid
+  // optional params above, vouch for neither rather than filing the
+  // blob under an index no reassembly can ever complete.
+  const chunkOutOfRange =
+    chunkIndex !== undefined &&
+    totalChunks !== undefined &&
+    chunkIndex >= totalChunks;
+  if (!chunkOutOfRange) {
+    if (chunkIndex !== undefined) {
+      result.chunkIndex = chunkIndex;
+    }
+    if (totalChunks !== undefined) {
       result.totalChunks = totalChunks;
     }
   }
