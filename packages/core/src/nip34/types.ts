@@ -115,14 +115,22 @@ export interface RepositoryReference {
 }
 
 export function parseRepositoryReference(aTag: string): RepositoryReference {
-  const parts = aTag.split(':');
-  if (parts.length !== 3 || parts[0] !== '30617' || !parts[1] || !parts[2]) {
+  // Only the first two colons are separators: the repo id is the event's
+  // `d` tag value, which may itself contain colons.
+  const firstColon = aTag.indexOf(':');
+  const secondColon =
+    firstColon === -1 ? -1 : aTag.indexOf(':', firstColon + 1);
+  const kind = firstColon === -1 ? aTag : aTag.slice(0, firstColon);
+  const pubkey =
+    secondColon === -1 ? '' : aTag.slice(firstColon + 1, secondColon);
+  const repoId = secondColon === -1 ? '' : aTag.slice(secondColon + 1);
+  if (kind !== '30617' || !pubkey || !repoId) {
     throw new Error(`Invalid repository reference format: ${aTag}`);
   }
   return {
     kind: 30617,
-    pubkey: parts[1],
-    repoId: parts[2],
+    pubkey,
+    repoId,
   };
 }
 
