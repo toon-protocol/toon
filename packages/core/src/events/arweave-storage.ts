@@ -185,13 +185,6 @@ export function parseBlobStorageRequest(
   const bidAmount = bidTag[1];
   if (bidAmount === undefined || bidAmount === '') return null;
 
-  // Extract content type from 'output' tag (default: 'application/octet-stream')
-  const outputTag = event.tags.find((t: string[]) => t[0] === 'output');
-  const contentType =
-    outputTag?.[1] && outputTag[1] !== ''
-      ? outputTag[1]
-      : 'application/octet-stream';
-
   // Decode blob
   const blobData = Buffer.from(base64Data, 'base64');
 
@@ -205,6 +198,19 @@ export function parseBlobStorageRequest(
       paramMap.set(key, value);
     }
   }
+
+  // Extract content type from the 'output' tag, falling back to the
+  // documented ['param', 'contentType', type] tag when no output type is
+  // stated (default: 'application/octet-stream'). The output tag is the
+  // required spelling, so it wins when both are present.
+  const outputTag = event.tags.find((t: string[]) => t[0] === 'output');
+  const paramContentType = paramMap.get('contentType');
+  const contentType =
+    outputTag?.[1] && outputTag[1] !== ''
+      ? outputTag[1]
+      : paramContentType && paramContentType !== ''
+        ? paramContentType
+        : 'application/octet-stream';
 
   const result: ParsedBlobStorageRequest = {
     blobData,
