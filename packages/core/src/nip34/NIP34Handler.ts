@@ -303,7 +303,10 @@ export class NIP34Handler {
     const aTag = getTag(event, 'a');
     const cloneUrl = getTag(event, 'clone');
     const commitTip = getTag(event, 'c');
-    const subject = getTag(event, 'subject');
+    // A subject tag that is present but only whitespace names no title:
+    // trim it so a blank subject is seen as absent (fallback title /
+    // missing-tag failure) instead of sending Forgejo a blank title.
+    const subject = getTag(event, 'subject')?.trim();
 
     if (!aTag || !cloneUrl || !commitTip) {
       return {
@@ -370,7 +373,10 @@ ${event.content}
    */
   private async handleIssue(event: NIP34Event): Promise<HandleEventResult> {
     const aTag = getTag(event, 'a');
-    const subject = getTag(event, 'subject');
+    // A subject tag that is present but only whitespace names no title:
+    // trim it so a blank subject is seen as absent (fallback title /
+    // missing-tag failure) instead of sending Forgejo a blank title.
+    const subject = getTag(event, 'subject')?.trim();
     const body = event.content;
 
     if (!aTag || !subject) {
