@@ -216,20 +216,24 @@ export function parseBlobStorageRequest(
     result.uploadId = uploadId;
   }
 
-  const chunkIndexStr = paramMap.get('chunkIndex');
-  if (chunkIndexStr !== undefined) {
-    const chunkIndex = parseInt(chunkIndexStr, 10);
-    if (!isNaN(chunkIndex) && chunkIndex >= 0) {
-      result.chunkIndex = chunkIndex;
-    }
+  // Chunk params are read whole or not at all: parseInt truncates, so
+  // '2.9' named chunk 2 and '3abc' a total of 3, and a digit string
+  // past the safe-integer range read as Infinity. A chunk filed under
+  // a number its sender did not name reassembles into the wrong blob.
+  const whole = (value: string | undefined): number | undefined => {
+    if (value === undefined || !/^[0-9]+$/.test(value)) return undefined;
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : undefined;
+  };
+
+  const chunkIndex = whole(paramMap.get('chunkIndex'));
+  if (chunkIndex !== undefined) {
+    result.chunkIndex = chunkIndex;
   }
 
-  const totalChunksStr = paramMap.get('totalChunks');
-  if (totalChunksStr !== undefined) {
-    const totalChunks = parseInt(totalChunksStr, 10);
-    if (!isNaN(totalChunks) && totalChunks > 0) {
-      result.totalChunks = totalChunks;
-    }
+  const totalChunks = whole(paramMap.get('totalChunks'));
+  if (totalChunks !== undefined && totalChunks > 0) {
+    result.totalChunks = totalChunks;
   }
 
   return result;

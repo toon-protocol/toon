@@ -385,5 +385,42 @@ describe('Arweave Storage Event Builder/Parser (Story 8.0)', () => {
       );
       expect(paramTag).toEqual(['param', 'uploadId', uploadId]);
     });
+
+    it('chunk params are read whole, not truncated by parseInt', () => {
+      const blobBase64 = Buffer.from('hello').toString('base64');
+      const eventWith = (params: string[][]) => ({
+        id: '0'.repeat(64),
+        pubkey: FIXED_PUBKEY,
+        kind: 5094,
+        content: '',
+        tags: [
+          ['i', blobBase64, 'blob'],
+          ['bid', '1000', 'usdc'],
+          ...params,
+        ],
+        created_at: Math.floor(Date.now() / 1000),
+        sig: '0'.repeat(128),
+      });
+      const truncated = parseBlobStorageRequest(
+        eventWith([
+          ['param', 'chunkIndex', '2.9'],
+          ['param', 'totalChunks', '3abc'],
+        ])
+      );
+      expect(truncated!.chunkIndex).toBeUndefined();
+      expect(truncated!.totalChunks).toBeUndefined();
+      const huge = parseBlobStorageRequest(
+        eventWith([['param', 'chunkIndex', '9'.repeat(400)]])
+      );
+      expect(huge!.chunkIndex).toBeUndefined();
+      const plain = parseBlobStorageRequest(
+        eventWith([
+          ['param', 'chunkIndex', '2'],
+          ['param', 'totalChunks', '3'],
+        ])
+      );
+      expect(plain!.chunkIndex).toBe(2);
+      expect(plain!.totalChunks).toBe(3);
+    });
   });
 });
