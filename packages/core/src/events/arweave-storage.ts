@@ -102,10 +102,12 @@ export function buildBlobStorageRequest(
     );
   }
 
-  // Validate bid
-  if (typeof params.bid !== 'string' || params.bid === '') {
+  // Validate bid: USDC micro-units as a bigint-compatible string, so
+  // plain digits only — a signed, fractional or exponent bid names no
+  // amount a DVM could be paid.
+  if (typeof params.bid !== 'string' || !/^[0-9]+$/.test(params.bid)) {
     throw new ToonError(
-      'Blob storage request bid must be a non-empty string (USDC micro-units)',
+      'Blob storage request bid must be a non-empty string of digits (USDC micro-units)',
       'DVM_INVALID_BID'
     );
   }
@@ -183,7 +185,16 @@ export function parseBlobStorageRequest(
   const bidTag = event.tags.find((t: string[]) => t[0] === 'bid');
   if (!bidTag) return null;
   const bidAmount = bidTag[1];
-  if (bidAmount === undefined || bidAmount === '') return null;
+  // The bid this parser vouches for is the one the builder signs: plain
+  // digits of USDC micro-units, denominated 'usdc'. Anything else (a
+  // signed or fractional amount, another currency) is not that bid.
+  if (
+    bidAmount === undefined ||
+    !/^[0-9]+$/.test(bidAmount) ||
+    bidTag[2] !== 'usdc'
+  ) {
+    return null;
+  }
 
   // Extract content type from 'output' tag (default: 'application/octet-stream')
   const outputTag = event.tags.find((t: string[]) => t[0] === 'output');

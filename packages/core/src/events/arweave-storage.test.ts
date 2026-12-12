@@ -163,6 +163,17 @@ describe('Arweave Storage Event Builder/Parser (Story 8.0)', () => {
         )
       ).toThrow(/bid must be a non-empty string/);
     });
+
+    it('throws ToonError for a bid that is not plain digits of micro-units', () => {
+      for (const bid of ['-5', '1.5', 'abc', '1e3', ' 100']) {
+        expect(() =>
+          buildBlobStorageRequest(
+            { blobData: createTestBlob(16), bid },
+            FIXED_SECRET_KEY
+          )
+        ).toThrow(/bid must be a non-empty string of digits/);
+      }
+    });
   });
 
   // ==========================================================================
@@ -307,6 +318,28 @@ describe('Arweave Storage Event Builder/Parser (Story 8.0)', () => {
 
       // Assert
       expect(parsed).toBeNull();
+    });
+
+    it('returns null for a bid that is not digits of USDC micro-units', () => {
+      const blobBase64 = Buffer.from('hello').toString('base64');
+      for (const bidTag of [
+        ['bid', '-5', 'usdc'],
+        ['bid', '1.5', 'usdc'],
+        ['bid', 'abc', 'usdc'],
+        ['bid', '100', 'sats'],
+        ['bid', '100'],
+      ]) {
+        const event = {
+          id: '0'.repeat(64),
+          pubkey: FIXED_PUBKEY,
+          kind: 5094,
+          content: '',
+          tags: [['i', blobBase64, 'blob'], bidTag],
+          created_at: Math.floor(Date.now() / 1000),
+          sig: '0'.repeat(128),
+        };
+        expect(parseBlobStorageRequest(event)).toBeNull();
+      }
     });
   });
 
