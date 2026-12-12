@@ -87,6 +87,20 @@ export interface ForgejoFileResponse {
 }
 
 /**
+ * Error thrown for a non-2xx Forgejo API response, carrying the HTTP status
+ * so callers can tell "not found" apart from auth/server failures.
+ */
+export class ForgejoApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, body: string) {
+    super(`Forgejo API error (${status}): ${body}`);
+    this.name = 'ForgejoApiError';
+    this.status = status;
+  }
+}
+
+/**
  * Forgejo API Client
  */
 export class ForgejoClient {
@@ -122,7 +136,7 @@ export class ForgejoClient {
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`Forgejo API error (${response.status}): ${errorText}`);
+      throw new ForgejoApiError(response.status, errorText);
     }
 
     return response.json() as Promise<T>;
@@ -195,8 +209,14 @@ export class ForgejoClient {
     try {
       await this.getRepository(owner, repo);
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      // Only a 404 means the repository is absent. An auth failure, a
+      // server error, or a network failure says nothing about whether it
+      // exists, so surface it instead of reporting "does not exist".
+      if (error instanceof ForgejoApiError && error.status === 404) {
+        return false;
+      }
+      throw error;
     }
   }
 
