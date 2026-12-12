@@ -67,7 +67,7 @@ export class GitOperations {
   }
 
   /**
-   * Initialize Git client with configuration
+   * Initialize Git client for a working directory
    */
   private getGit(workDir: string): SimpleGit {
     const options: Partial<SimpleGitOptions> = {
@@ -76,13 +76,19 @@ export class GitOperations {
       maxConcurrentProcesses: 1,
     };
 
-    const git = simpleGit(options);
+    return simpleGit(options);
+  }
 
-    // Configure user for commits
-    git.addConfig('user.name', this.userName);
-    git.addConfig('user.email', this.userEmail);
-
-    return git;
+  /**
+   * Configure the commit identity in a cloned repository.
+   *
+   * This must run after cloning: the fresh temporary directory is not a
+   * git repository yet, so `git config` there fails with "not in a git
+   * directory" and the identity is never set in the clone.
+   */
+  private async configureIdentity(git: SimpleGit): Promise<void> {
+    await git.addConfig('user.name', this.userName);
+    await git.addConfig('user.email', this.userEmail);
   }
 
   /**
@@ -105,6 +111,7 @@ export class GitOperations {
     try {
       // Clone repository
       await git.clone(options.cloneUrl, workDir);
+      await this.configureIdentity(git);
 
       // Checkout base branch
       const baseBranch = options.baseBranch || 'main';
@@ -153,6 +160,7 @@ export class GitOperations {
 
     try {
       await git.clone(cloneUrl, workDir);
+      await this.configureIdentity(git);
       return { git, workDir };
     } catch (error) {
       await this.cleanup(workDir);
