@@ -371,6 +371,28 @@ export function checkMeasurementCoverage(measuredJobCount: number): GuardResult 
 // pool that IS the run's wall-clock, because ci.yml's measured jobs run in
 // parallel, and it cannot be inflated by queue depth. A change that genuinely
 // makes the gate slower makes some job slower, and is still caught.
+// A measurement or baseline that is not a positive finite number cannot be
+// compared against a ceiling: every `>` against NaN is false, so a NaN
+// actual (an unparseable job timestamp makes sumRunnerSeconds NaN) used to
+// sail through all three regression checks as a PASS. Same stance as the
+// missing-figure branches: a broken measurement fails loudly, it never
+// vouches for the run.
+function unmeasurable(what: string, actual: number, baseline: number): GuardResult | null {
+  if (!Number.isFinite(actual) || actual < 0) {
+    return {
+      pass: false,
+      reason: `${what} measurement ${actual} is not a finite, non-negative number — the guard cannot vouch for this run`,
+    };
+  }
+  if (!Number.isFinite(baseline) || baseline <= 0) {
+    return {
+      pass: false,
+      reason: `${what} baseline ${baseline} is not a positive finite number — recapture the baseline (see its \`method\` field) rather than leaving the guard unthresholded`,
+    };
+  }
+  return null;
+}
+
 export function checkSpeedRegression(
   actualLongestJobSeconds: number,
   baseline: GateBaseline,
@@ -387,6 +409,9 @@ export function checkSpeedRegression(
         'gate-baseline.json has no gateSpeed.averageLongestJobDurationSeconds — recapture the baseline (see its `method` field) rather than leaving the speed guard unthresholded',
     };
   }
+
+  const broken = unmeasurable('gate speed', actualLongestJobSeconds, baselineSeconds);
+  if (broken) return broken;
 
   const allowedSeconds = baselineSeconds * (1 + tolerance);
 
@@ -474,6 +499,9 @@ export function checkPerformanceRegression(
   tolerance: number = PERFORMANCE_REGRESSION_TOLERANCE,
 ): GuardResult {
   const baselineSeconds = baseline.gatePerformance.runnerMinutes.averagePerRunSeconds;
+  const broken = unmeasurable('gate performance', actualSumRunnerSeconds, baselineSeconds);
+  if (broken) return broken;
+
   const allowedSeconds = baselineSeconds * (1 + tolerance);
 
   if (actualSumRunnerSeconds > allowedSeconds) {
@@ -502,6 +530,9 @@ export function checkImageSizeRegression(
       reason: 'baseline dockerImageSize.bytes not yet measured — guard is a no-op until a real agent-image.yml run fills it in',
     };
   }
+
+  const broken = unmeasurable('agent image size', actualBytes, baselineBytes);
+  if (broken) return broken;
 
   const allowedBytes = baselineBytes * (1 + tolerance);
   if (actualBytes > allowedBytes) {

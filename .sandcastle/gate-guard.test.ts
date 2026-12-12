@@ -367,6 +367,34 @@ describe('the committed gate-baseline.json', () => {
   });
 });
 
+describe('a measurement that is not a number fails, never passes', () => {
+  // An unparseable job timestamp makes sumRunnerSeconds NaN, and every `>`
+  // against NaN is false, so the regression checks used to report PASS.
+  it('fails speed, performance and image size on a NaN actual', () => {
+    const measuredBaseline: GateBaseline = {
+      ...baseline,
+      gatePerformance: {
+        ...baseline.gatePerformance,
+        dockerImageSize: { bytes: 1_000_000_000 },
+      },
+    };
+    expect(checkSpeedRegression(NaN, baseline).pass).toBe(false);
+    expect(checkPerformanceRegression(NaN, baseline).pass).toBe(false);
+    expect(checkImageSizeRegression(NaN, measuredBaseline).pass).toBe(false);
+  });
+
+  it('fails on a negative actual and on a non-positive baseline', () => {
+    expect(checkSpeedRegression(-1, baseline).pass).toBe(false);
+    expect(checkPerformanceRegression(100, {
+      ...baseline,
+      gatePerformance: {
+        ...baseline.gatePerformance,
+        runnerMinutes: { averagePerRunSeconds: 0 },
+      },
+    }).pass).toBe(false);
+  });
+});
+
 describe('checkPerformanceRegression', () => {
   it('passes when runner-seconds are within tolerance of the baseline average', () => {
     const result = checkPerformanceRegression(160, baseline);
