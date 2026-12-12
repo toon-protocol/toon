@@ -290,6 +290,17 @@ describe('TOON Encoding', () => {
       expect(() => decodeEventFromToon(invalidData)).toThrow(ToonError);
     });
 
+    it('should throw ToonError for bytes that are not valid UTF-8', () => {
+      const encoded = encodeEventToToon(createTestEvent());
+      const at = encoded.indexOf(0x48); // the 'H' of "Hello, world!"
+      expect(at).toBeGreaterThan(-1);
+      encoded[at] = 0xff;
+      // A non-fatal TextDecoder would hand back content with U+FFFD in place
+      // of the corrupted byte and vouch for an event nobody signed.
+      expect(() => decodeEventFromToon(encoded)).toThrow(ToonDecodeError);
+      expect(() => shallowParseToon(encoded)).toThrow(ToonDecodeError);
+    });
+
     it('should throw ToonError for malformed event (missing id)', () => {
       const event = createTestEvent();
       // eslint-disable-next-line @typescript-eslint/no-unused-vars

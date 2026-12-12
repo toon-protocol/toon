@@ -33,7 +33,9 @@ export interface ToonRoutingMeta {
 export function shallowParseToon(data: Uint8Array): ToonRoutingMeta {
   let decoded: unknown;
   try {
-    const toonString = new TextDecoder().decode(data);
+    // Fatal: invalid UTF-8 must refuse, not decode with U+FFFD replacements
+    // that silently rewrite the event the id and sig were made over.
+    const toonString = new TextDecoder('utf-8', { fatal: true }).decode(data);
     decoded = decode(toonString);
   } catch (error) {
     throw new ToonDecodeError(
