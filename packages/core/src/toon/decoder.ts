@@ -57,6 +57,13 @@ function validateNostrEvent(obj: unknown): asserts obj is NostrEvent {
     if (!Array.isArray(tag)) {
       throw new ToonDecodeError(`Invalid event tags[${i}]: must be an array`);
     }
+    // NIP-01: a tag's first element is its name, so an empty tag (or an
+    // empty tag name) names nothing and is not a valid tag.
+    if (tag.length === 0 || tag[0] === '') {
+      throw new ToonDecodeError(
+        `Invalid event tags[${i}]: must have a non-empty tag name`
+      );
+    }
     for (let j = 0; j < tag.length; j++) {
       if (typeof tag[j] !== 'string') {
         throw new ToonDecodeError(
