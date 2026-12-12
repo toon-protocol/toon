@@ -215,6 +215,22 @@ describe('Arweave Storage Event Builder/Parser (Story 8.0)', () => {
       expect(parsed).toBeNull();
     });
 
+    it('returns null for a lone base64 character, which decodes to an empty blob', () => {
+      const event = {
+        id: '0'.repeat(64),
+        pubkey: FIXED_PUBKEY,
+        kind: 5094,
+        content: '',
+        tags: [
+          ['i', 'A', 'blob'],
+          ['bid', '1000', 'usdc'],
+        ],
+        created_at: Math.floor(Date.now() / 1000),
+        sig: '0'.repeat(128),
+      };
+      expect(parseBlobStorageRequest(event)).toBeNull();
+    });
+
     it('[P0] returns null for wrong kind (not 5094)', () => {
       // Arrange: valid tags but wrong kind
       const blobBase64 = Buffer.from('hello').toString('base64');

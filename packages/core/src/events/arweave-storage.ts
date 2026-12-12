@@ -68,6 +68,10 @@ const UUID_REGEX =
  */
 function isValidBase64(str: string): boolean {
   if (str.length === 0) return false;
+  // A lone trailing character (length % 4 === 1) is not base64: 'A'
+  // passed the alphabet check and decoded to an empty blob, which the
+  // builder refuses to sign but the parser vouched for.
+  if (str.length % 4 === 1) return false;
   if (!BASE64_REGEX.test(str)) return false;
   try {
     Buffer.from(str, 'base64');
@@ -194,6 +198,7 @@ export function parseBlobStorageRequest(
 
   // Decode blob
   const blobData = Buffer.from(base64Data, 'base64');
+  if (blobData.length === 0) return null;
 
   // Extract optional chunked upload params
   const paramTags = event.tags.filter((t: string[]) => t[0] === 'param');
