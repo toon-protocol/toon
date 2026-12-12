@@ -198,10 +198,21 @@ export function parseBlobStorageRequest(
   // Extract optional chunked upload params
   const paramTags = event.tags.filter((t: string[]) => t[0] === 'param');
   const paramMap = new Map<string, string>();
+  const ambiguousParams = new Set<string>();
   for (const pt of paramTags) {
     const key = pt[1];
     const value = pt[2];
-    if (key !== undefined && value !== undefined) {
+    if (key === undefined || value === undefined) continue;
+    if (ambiguousParams.has(key)) continue;
+    const existing = paramMap.get(key);
+    if (existing !== undefined && existing !== value) {
+      // A param stated twice with different values names neither: the
+      // event contradicts itself, so vouch for no value (the lenient
+      // treatment other invalid optional params already get) instead
+      // of silently keeping whichever tag came last.
+      paramMap.delete(key);
+      ambiguousParams.add(key);
+    } else {
       paramMap.set(key, value);
     }
   }
